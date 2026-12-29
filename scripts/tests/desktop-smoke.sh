@@ -24,17 +24,32 @@ pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 # Skip splash and tray windows. The runner has no authenticated Figma session.
 id=
-for ((i=0; i<60; i++)); do
-  id=$( (wmctrl -lxG 2>/dev/null || true) | awk '$5 >= 700 && $6 >= 450 && tolower($0) ~ /figma/ {print $1; exit}')
+for ((i=0; i<20; i++)); do
+  id=$( (wmctrl -lG 2>/dev/null || true) | awk '$5 >= 700 && $6 >= 450 && tolower($0) ~ /figma/ {if (!seen++) print $1}')
   [[ -n $id ]] && break
   kill -0 "$pid" 2>/dev/null || break
   sleep 1
 done
+log="$XDG_CACHE_HOME/figma-desktop-linux/launcher.log"
+tail -n 45 "$log" || true
+import -window root captures/startup.png
 if [[ -z $id ]]; then
-  wmctrl -lxG || true
+  # Signed-out clients can create the editor without mapping it. Record this
+  # separately so geometry tests never count as unaided startup.
+  id=$(xwininfo -root -tree | awk '/"figma-desktop"/ && /[0-9]{4}x[0-9]{3,4}/ {if (!seen++) print $1}')
+  if [[ -n $id ]]; then
+    echo "Main window hidden at startup. Mapping $id for inspection."
+    xdotool windowmap "$id"
+    sleep 3
+    xdotool windowactivate "$id"
+    touch captures/explicit-window-map.txt
+  fi
+fi
+if [[ -z $id ]]; then
+  wmctrl -lG || true
   xwininfo -root -tree | head -40 || true
   import -window root captures/no-main-window.png
-  tail -65 "$RUNNER_TEMP/figma-console" "$HOME/.cache/figma-desktop-linux/launcher.log" || true
+  tail -n 65 "$RUNNER_TEMP/figma-console" "$HOME/.cache/figma-desktop-linux/launcher.log" || true
   exit 1
 fi
 sleep 8
@@ -42,6 +57,7 @@ capture() {
   sleep 2
   kill -0 "$pid"
   echo "$1"
+  xwininfo -id "$id" | grep "Map State: IsViewable"
   xdotool getwindowgeometry "$id"
   xprop -id "$id" _NET_WM_STATE
   import -window root "captures/$1.png"

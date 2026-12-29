@@ -64,3 +64,15 @@ jobs:
           name: desktop-${{ matrix.wm }}
           path: captures/
           if-no-files-found: warn
+      - name: Start AppImage under nested Wayland
+        if: matrix.format == 'appimage' && !cancelled() && hashFiles('dist/*.AppImage') != ''
+        run: |
+          sudo apt-get install -y --no-install-recommends weston
+          mkdir -p wayland
+          xvfb-run -a -s '-screen 0 1920x1200x24' dbus-run-session -- bash scripts/tests/wayland-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.format == 'appimage'
+        with:
+          name: desktop-weston
+          path: wayland/
+          if-no-files-found: warn
