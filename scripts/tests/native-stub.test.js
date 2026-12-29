@@ -116,3 +116,34 @@ test('built-in font helper does not make an HTTP request to itself', async () =>
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('font previews render known faces as SVG and reject unknown files', async t => {
+  try { require.resolve('fontkit', { paths: [path.resolve(__dirname, '../font-preview')] }); }
+  catch { return t.skip('run npm ci --prefix scripts/font-preview'); }
+  const port = await freePort();
+  const base = 'http://127.0.0.1:' + port + '/figma/';
+  const child = spawn(process.execPath, ['-e', `
+    require(${JSON.stringify(stubPath)});
+    setInterval(() => {}, 1000);
+  `], { env: { ...process.env, FIGMA_FONT_AGENT_URL: base + 'font-files',
+    FIGMA_FONT_CACHE_DISABLED: '1', FIGMA_FONT_PREWARM: 'off' } });
+  t.after(() => child.kill());
+  let response;
+  for (let i = 0; i < 50 && !response; i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    response = await fetch(base + 'font-files').catch(() => null);
+  }
+  assert.ok(response?.ok);
+  const { fontFiles } = await response.json();
+  const [file, [face]] = Object.entries(fontFiles).find(([name]) => /\.ttf$/i.test(name));
+  const params = new URLSearchParams({ file, ...face, font_size: '14' });
+  const preview = () => fetch(base + 'font-preview?' + params);
+  const image = await preview();
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/svg+xml');
+  assert.match(await image.text(), /^<svg .*<path .* d="M/);
+  params.set('file', '/etc/passwd');
+  assert.equal((await preview()).status, 404);
+  params.set('font_size', 'Infinity');
+  assert.equal((await preview()).status, 400);
+});

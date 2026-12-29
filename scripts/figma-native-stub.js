@@ -154,6 +154,28 @@ function serveKnownFontFile(reqUrl, res) {
 		.pipe(res);
 }
 
+async function servePreview(params, res) {
+	const file = params.get('file');
+	const size = Number(params.get('font_size') || 12);
+	if (!file || !(size > 0 && size <= 512)) {
+		return sendAgentJson(res, 400, JSON.stringify({ error: 'invalid preview request' }));
+	}
+	try {
+		if (!fontEnum.hasKnownFontFile(file)) fontEnum.getFonts();
+		const face = fontEnum.knownFaces(file).find(candidate =>
+			['family', 'style', 'postscript'].every(key => !params.get(key) || params.get(key) === candidate[key])
+		);
+		const svg = face && await require('./font-preview')(file, face, size);
+		if (svg) {
+			res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Security-Policy': "default-src 'none'" });
+			return res.end(svg);
+		}
+	} catch (err) {
+		if (process.env.FIGMA_DEBUG === '1') console.warn('[Fonts] preview failed:', err.message);
+	}
+	sendAgentJson(res, 404, JSON.stringify({ error: 'font preview unavailable' }));
+}
+
 function startBuiltInFontAgent() {
 	if (BUILTIN_FONT_AGENT_DISABLED || builtInFontAgentServer || !fontEnum) return;
 
@@ -186,9 +208,7 @@ function startBuiltInFontAgent() {
 		} else if (reqUrl.pathname === '/figma/font-file') {
 			serveKnownFontFile(reqUrl, res);
 		} else if (reqUrl.pathname === '/figma/font-preview') {
-			// Font preview is optional in neetly/figma-agent-linux. Figma can still
-			// load and use the fonts when this endpoint is unavailable.
-			sendAgentJson(res, 404, JSON.stringify({ error: 'font preview unavailable' }));
+			servePreview(reqUrl.searchParams, res);
 		} else {
 			sendAgentJson(res, 404, JSON.stringify({ error: 'not found' }));
 		}

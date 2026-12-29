@@ -392,6 +392,7 @@ module.exports = {
 	getFontsModifiedAt,
 	getModifiedFonts,
 	hasKnownFontFile,
+	knownFaces: file => cachedFonts.get(file) || [],
 	// Test-only helpers (not part of the public contract).
 	_internal: {
 		resetCacheForTests,

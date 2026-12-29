@@ -39,6 +39,8 @@ jobs:
           for script in build.sh figma-version-tool.sh scripts/*.sh scripts/tests/*.sh; do
             bash -n "$script" || exit 1
           done
+      - name: Install font preview renderer
+        run: npm ci --prefix scripts/font-preview --ignore-scripts
       - name: Test installer updates and launcher selection without upstream downloads
         run: node --test scripts/tests/*.test.js scripts/font-enum/tests/*.test.js
       - name: Lint version discovery and launcher scripts

@@ -166,31 +166,17 @@ Intercepts `Module.prototype.require('electron')` and returns a `Proxy`:
   (`setBackgroundColor("#00000000")`), so a frameless window needs an opaque
   `--color-bg-toolbar` strip (`body::before`, 38 px, `z-index:-1`, no pointer
   events) behind the tab bar.
-- Rounded corners + CutefishOS shell shadow on every Linux desktop (X11,
-  XWayland, Wayland): custom-chrome windows are transparent with `hasShadow:
-  false` and `setBackgroundColor` pinned to `#00000000` (Figma resets it on
-  theme updates). The root content view is inset by `WINDOW_SHADOW_MARGIN`
-  (`min(16, max(8, round(R*1.33)))`, default 16 for R=12) and restored if
-  Electron resets it on resize; the unused BrowserWindow webContents paints a
-  CSS drop shadow sized to fit inside that margin. Electron 45's
-  `View.setBorderRadius()` mask stays anchored to the window origin and does
-  NOT clip a child WebContentsView once the content view is inset, so rounding
-  is done per WebContentsView in Chromium: the wrapper tags views added to
-  `contentView` (wrapping `addChildView`/`removeChildView`/`setBounds`), keeps
-  each view's background transparent while remembering Figma's requested
-  colour, and injects
-  `html{width:100%!important;height:100%!important;overflow:hidden!important;
-  background:linear-gradient(transparent,transparent)!important;
-  clip-path:inset(0 round …)!important}` on load/navigation. The width/height
-  pinning is essential: Figma's shell/app pages can leave html at height 0, and
-  clip-path clips to the element box, so clipping a 0-height html hid the whole
-  page and left the window transparent in windowed mode. Only corners the
-  view touches (against the content rect) are rounded, so the outer silhouette
-  is rounded while interior seams (shell strip above the app view, split tabs)
-  stay square. The gradient prevents html/body background propagation to the
-  unclipped canvas while preserving the page's own body background. The sheet
-  is reinserted after navigation and removed/updated for maximize/fullscreen
-  (`round` false → radius 0, margin 0) and restore.
+- Custom windows use the full surface. Transparent shadow gutters intercept
+  input, so request compositor shadows instead. The root view radius covers
+  first paint. Per-view CSS clips only the corners touching the perimeter,
+  pinning html to the viewport to avoid clipping zero-height documents.
+  Insert replacement CSS before removing the prior sheet. Reapply shell CSS
+  on every dom-ready. Startup re-emits resize without changing the window size.
+- Maximized, fullscreen and work-area half/quarter tiles use square corners.
+  Wayland lacks global coordinates, so matching dimensions are a heuristic.
+  X11 checks the screen's compositor selection through Python 3 ctypes and
+  libX11 before window creation. Missing tools or no owner mean opaque square
+  windows with the same controls.
 
 ### `scripts/titlebar-layout.js`
 Pure helpers for the title-bar modes, required by the wrapper and copied
@@ -228,8 +214,8 @@ window is native Wayland):
   `win.setPosition`, double-click toggles maximize.
 - Native Wayland: `setPosition`/`setBounds` only apply size, so the strip
   becomes a `-webkit-app-region: drag` region (Chromium calls
-  `xdg_toplevel.move`) and only the `e`, `s` and `se` handles are installed —
-  the edges that grow correctly when the origin is fixed.
+  `xdg_toplevel.move`). Chromium owns the native resize border on every
+  edge, including the top and left. Extra JS handles are X11-only.
 - No effect on native-frame windows, the tray window, or the loading screen.
 
 ### `scripts/figma-native-stub.js`
@@ -238,7 +224,7 @@ window is native Wayland):
 - `desktop_rust` API: `getFonts`, `getFontsModifiedAt`, `getModifiedFonts`.
 - Starts a built-in font agent at `127.0.0.1:44950` compatible with
   `neetly/figma-agent-linux` (`/figma/version`, `/figma/font-files`,
-  `/figma/font-file`; preview returns 404).
+  `/figma/font-file`; `/figma/font-preview` renders SVG paths via fontkit for scanned faces).
 - If the port is in use (`EADDRINUSE`), it defers to the existing agent.
 
 ### `scripts/font-enum/`
@@ -284,8 +270,8 @@ window is native Wayland):
 | `FIGMA_USE_X11=1` | Force X11/XWayland even if Wayland opt-in |
 | `FIGMA_RENDERER=auto\|hardware\|software` | Graphics mode selection |
 | `FIGMA_TITLEBAR=cutefish\|macos\|system\|native` | Window chrome: `cutefish` (default) = CutefishOS-style rounded title bar with red/yellow/green traffic-light dots on the left, used on every desktop even non-Cutefish OSes and fixed regardless of host GTK layout; `macos` = alias for the same fixed dots; `system` = frameless desktop-style glyph buttons matching GTK layout and theme; `native` = window-manager decorations and hidden Figma caption buttons |
-| `FIGMA_WINDOW_RADIUS` | Outer window corner radius in px for custom-chrome modes (default `12`, `0` disables). Applied on every Linux desktop via a transparent window, an inset contentView, and per-WebContentsView CSS `clip-path` rounding, so the result is independent of compositor support for shapes/shadows |
-| `FIGMA_WINDOW_SHADOW=0` | Disable the in-window CSS drop shadow/transparent margin for custom-chrome windows (default enabled when `FIGMA_WINDOW_RADIUS > 0`) |
+| `FIGMA_WINDOW_RADIUS` | Outer window corner radius in px for custom-chrome modes (default `12`, `0` disables). Applied on every Linux desktop via a flush transparent window and per-view clips when compositing is available |
+| `FIGMA_WINDOW_SHADOW=0` | Disable the compositor shadow request for custom-chrome windows (default enabled when `FIGMA_WINDOW_RADIUS > 0`) |
 | `FIGMA_ELECTRON_VERSION` | Override detected Electron version |
 | `FIGMA_ASAR_VERSION` | Override `@electron/asar` version (default 4.2.0) |
 | `FIGMA_FONT_CACHE_FILE` | Override persistent font-metadata cache path |
@@ -342,6 +328,7 @@ Run the relevant suites after changes:
 
 ```bash
 # Font implementation
+npm ci --prefix scripts/font-preview --ignore-scripts
 node --test scripts/font-enum/tests/*.test.js
 
 # Build / launcher / toolchain / packaging
@@ -488,12 +475,9 @@ client (Windows/macOS), not a compromised approximation.
 Current state / candidates:
 - **Done: one CutefishOS-style title bar on every desktop
   (`FIGMA_TITLEBAR=cutefish`, default; `macos` alias)**. The main and detached
-  windows are created frameless on a transparent surface with an inset content
-  view and per-WebContentsView CSS `clip-path` rounding plus a CSS drop shadow
-  (`FIGMA_WINDOW_RADIUS`, default 12, 0 disables; `FIGMA_WINDOW_SHADOW=0`
-  disables the shadow margin), so the rounded outline and shell shadow work on
-  X11, XWayland and Wayland without relying on compositor shapes/shadows. They
-  are created frameless; the pre-existing caption button IDs
+  windows are frameless, with rounded corners where compositing is available
+  (`FIGMA_WINDOW_RADIUS`, default 12, 0 disables). Shadow availability depends
+  on the compositor. The pre-existing caption button IDs
   (`#__CLOSE_CAPTION_BUTTON__`, `#__MINIMIZE_CAPTION_BUTTON__`,
   `#__MAXIMIZE_CAPTION_BUTTON__`) are restyled at runtime inside Figma's own
   38 px tab bar, and the menu chevron is hidden. By default the controls are

@@ -955,6 +955,14 @@ console.log('Updated package.json: main entry set to frame-fix-entry.js');
 		cp "$js_file" app.asar.contents/font-enum/ || exit 1
 	done
 
+	# Keep the pure JS preview renderer isolated from Figma's dependencies.
+	local preview_dir=app.asar.contents/font-preview
+	mkdir -p "$preview_dir" || exit 1
+	cp "$project_root"/scripts/font-preview/{index.js,package.json,package-lock.json} "$preview_dir/" || exit 1
+	if ! npm ci --prefix "$preview_dir" --ignore-scripts --no-audit --no-fund; then
+		echo 'Warning: font preview dependencies unavailable; local font loading still works.' >&2
+	fi
+
 	# Patch main.js to load our stub instead of the native .node files
 	echo 'Patching native module loading in main.js...'
 	if [[ -f $main_js ]]; then
