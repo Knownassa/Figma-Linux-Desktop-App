@@ -15,11 +15,14 @@ done
 kill -0 "$compositor"
 chmod +x dist/*.AppImage
 images=(dist/*.AppImage)
-"${images[0]}" &
+FIGMA_GPU_FLAGS=--inspect=127.0.0.1:9231 "${images[0]}" &
 pid=$!
 trap 'kill "$pid" "$compositor" 2>/dev/null || true' EXIT
 sleep 20
 import -window root wayland/startup.png
+node scripts/tests/show-test-window.js
+sleep 5
+import -window root wayland/after-show.png
 log="$XDG_CACHE_HOME/figma-desktop-linux/launcher.log"
 tail -n 40 "$log"
 grep -F -- '--ozone-platform=wayland' "$log"

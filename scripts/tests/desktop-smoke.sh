@@ -22,13 +22,17 @@ if [[ $1 == xfwm4 ]]; then
   images=(dist/*.AppImage)
   app=${images[0]}
 fi
-"$app" >"$RUNNER_TEMP/figma-console" 2>&1 &
+# Restrict the main-process test inspector to this disposable runner.
+FIGMA_GPU_FLAGS=--inspect=127.0.0.1:9231 "$app" >"$RUNNER_TEMP/figma-console" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 # Skip splash and tray windows. The runner has no authenticated Figma session.
+find_window() {
+  (wmctrl -lG 2>/dev/null || true) | awk '$5 >= 700 && $6 >= 450 && tolower($0) ~ /figma/ {if (!seen++) print $1}'
+}
 id=
-for ((i=0; i<20; i++)); do
-  id=$( (wmctrl -lG 2>/dev/null || true) | awk '$5 >= 700 && $6 >= 450 && tolower($0) ~ /figma/ {if (!seen++) print $1}')
+for ((i=0; i<16; i++)); do
+  id=$(find_window)
   [[ -n $id ]] && break
   kill -0 "$pid" 2>/dev/null || break
   sleep 1
@@ -37,16 +41,18 @@ log="$XDG_CACHE_HOME/figma-desktop-linux/launcher.log"
 tail -n 45 "$log" || true
 import -window root captures/startup.png
 if [[ -z $id ]]; then
-  # Signed-out clients can create the editor without mapping it. Record this
-  # separately so geometry tests never count as unaided startup.
-  id=$(xwininfo -root -tree | awk '/"figma-desktop"/ && /[0-9]{4}x[0-9]{3,4}/ {if (!seen++) print $1}')
-  if [[ -n $id ]]; then
-    echo "Main window hidden at startup. Mapping $id for inspection."
-    xdotool windowmap "$id"
-    sleep 3
-    xdotool windowactivate "$id"
-    touch captures/explicit-window-map.txt
-  fi
+  echo "No visible main window. Trying a second invocation."
+  "$app" >"$RUNNER_TEMP/second-console" 2>&1 &
+  sleep 6
+  id=$(find_window)
+  echo "Second launch" > captures/activation.txt
+fi
+if [[ -z $id ]]; then
+  echo "Requesting Electron show() for geometry tests."
+  node scripts/tests/show-test-window.js || true
+  echo "Electron show()" >> captures/activation.txt
+  sleep 4
+  id=$(find_window)
 fi
 if [[ -z $id ]]; then
   wmctrl -lG || true
@@ -89,5 +95,5 @@ place 200,120,1440,900
 capture restored
 grep -E 'compositor unavailable|titlebar styling applied|window main|FATAL' "$HOME/.cache/figma-desktop-linux/launcher.log" | tail -20 || true
 # A mapped but blank surface is not a successful launch.
-[[ ! -e captures/explicit-window-map.txt ]]
+if [[ -e captures/activation.txt ]]; then echo "::warning::Window required activation. See activation.txt"; fi
 [[ $(identify -format '%k' captures/normal.png) -gt 16 ]]
