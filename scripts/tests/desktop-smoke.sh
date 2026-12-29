@@ -38,7 +38,6 @@ for ((i=0; i<16; i++)); do
 done
 log="$XDG_CACHE_HOME/figma-desktop-linux/launcher.log"
 tail -n 45 "$log" || true
-import -window root captures/startup.png
 if [[ -z $id ]]; then
   wmctrl -lG || true
   xwininfo -root -tree | head -40 || true
@@ -46,7 +45,14 @@ if [[ -z $id ]]; then
   tail -n 65 "$RUNNER_TEMP/figma-console" "$HOME/.cache/figma-desktop-linux/launcher.log" || true
   exit 1
 fi
-sleep 8
+# Mapping can precede the compositor's first paint. Check the window before
+# any state or geometry requests, without launching a second instance.
+for ((i=0; i<12; i++)); do
+  sleep 1
+  import -window root captures/startup.png
+  [[ $(identify -format '%k' captures/startup.png) -gt 100 ]] && break
+done
+[[ $(identify -format '%k' captures/startup.png) -gt 100 ]]
 capture() {
   sleep 2
   kill -0 "$pid"
