@@ -1118,6 +1118,21 @@ function setShellClass(contents, className, enabled) {
 }
 
 
+// Figma 126.13 can finish loading the login view without showing its parent.
+// Restrict activation to the first main window and retire it on any prior
+// show/hide so a later login navigation cannot reopen a tray-hidden window.
+let firstMainCreated = false;
+let pendingSignInWindow = null;
+
+function showInitialSignIn(contents) {
+	const win = pendingSignInWindow;
+	if (!win || win.isDestroyed() || contents.isDestroyed()) return;
+	if (!/^https:\/\/www\.figma\.com\/login\/?(?:[?#]|$)/.test(contents.getURL())) return;
+	if (electronModule.BrowserWindow.fromWebContents(contents) !== win) return;
+	pendingSignInWindow = null;
+	if (!win.isVisible() && !win.isMinimized()) win.show();
+}
+
 let PatchedBrowserWindow = null;
 let PatchedWebContentsView = null;
 let PatchedBrowserView = null;
@@ -1167,6 +1182,7 @@ Module.prototype.require = function(id) {
 								timingLog(`contents-dom-ready(${kind})`);
 								installShellTitlebar(contents);
 							});
+							contents.on('did-finish-load', () => showInitialSignIn(contents));
 							contents.once('did-finish-load', () => {
 								timingLog(`contents-did-finish-load(${kind})`);
 								logRendererTimings(contents, kind);
@@ -1368,6 +1384,14 @@ Module.prototype.require = function(id) {
 
 					if (process.platform === 'linux') {
 						this.__figmaCustomChrome = customChrome;
+						if (!firstMainCreated && wantsCustomChrome && !isTrayWindow) {
+							firstMainCreated = true;
+							if (options.show === false) {
+								pendingSignInWindow = this;
+								const retire = () => { pendingSignInWindow = null; };
+								for (const event of ['show', 'hide', 'minimize', 'closed']) this.once(event, retire);
+							}
+						}
 
 						if (customChrome) {
 							// Controls dim while the window is in the background.

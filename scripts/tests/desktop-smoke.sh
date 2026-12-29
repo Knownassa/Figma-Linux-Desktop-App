@@ -40,13 +40,6 @@ log="$XDG_CACHE_HOME/figma-desktop-linux/launcher.log"
 tail -n 45 "$log" || true
 import -window root captures/startup.png
 if [[ -z $id ]]; then
-  echo "No visible main window. Trying a second invocation."
-  "$app" >"$RUNNER_TEMP/second-console" 2>&1 &
-  sleep 6
-  id=$(find_window)
-  echo "Second launch" > captures/activation.txt
-fi
-if [[ -z $id ]]; then
   wmctrl -lG || true
   xwininfo -root -tree | head -40 || true
   import -window root captures/no-main-window.png
@@ -82,10 +75,19 @@ place 960,0,960,600
 capture quarter
 state add,fullscreen
 capture fullscreen
+xprop -id "$id" _NET_WM_STATE | grep -F _NET_WM_STATE_FULLSCREEN
 state remove,fullscreen
 place 200,120,1440,900
 capture restored
 grep -E 'compositor unavailable|titlebar styling applied|window main|FATAL' "$HOME/.cache/figma-desktop-linux/launcher.log" | tail -20 || true
 # A mapped but blank surface is not a successful launch.
-if [[ -e captures/activation.txt ]]; then echo "::warning::Window required activation. See activation.txt"; fi
 [[ $(identify -format '%k' captures/normal.png) -gt 16 ]]
+# Verify the same traffic-light colors are present before and after fullscreen
+# but absent in the WM-requested fullscreen frame.
+lights() {
+  convert "captures/$1.png" -crop "76x38+$2+$3" -format %c histogram:info:- |
+    awk '/#(FF5F57|FEBC2E|28C840)/ {n++} END {print n+0}'
+}
+[[ $(lights normal 200 120) == 3 ]]
+[[ $(lights fullscreen 0 0) == 0 ]]
+[[ $(lights restored 200 120) == 3 ]]

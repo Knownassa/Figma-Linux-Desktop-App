@@ -266,8 +266,8 @@ function idList(buttons, suffix = '') {
 	return buttons.map((name) => `${controlSelector(name)}${suffix}`).join(',\n');
 }
 
-function prefixedIds(prefix, buttons) {
-	return buttons.map((name) => `${prefix} ${controlSelector(name)}`).join(',\n');
+function prefixedIds(root, buttons, suffix = '') {
+	return buttons.map((name) => `${root} body #${BUTTON_IDS[name]}${suffix}`).join(',\n');
 }
 
 // Build the stylesheet that turns Figma's caption buttons into desktop-style
@@ -360,11 +360,11 @@ function buildControlCss(controls, options = {}) {
 		parts.push(`${idList(used, ':focus-visible svg')}{opacity:.8!important}`);
 		parts.push(`${idList(used, ':active')}{filter:brightness(.85)!important}`);
 		parts.push(
-			`${used.map((name) => `html.figma-linux-inactive ${controlSelector(name)}`).join(',\n')}{` +
+			`${prefixedIds('html.figma-linux-inactive', used)}{` +
 				`background-color:${dark ? '#4a4a4a' : '#e2e2e2'}!important;box-shadow:none!important}`
 		);
 		parts.push(
-			`${used.map((name) => `html.figma-linux-inactive ${controlSelector(name)} svg`).join(',\n')}{opacity:0!important}`
+			`${prefixedIds('html.figma-linux-inactive', used, ' svg')}{opacity:0!important}`
 		);
 		parts.push(`${prefixedIds('html.figma-linux-fullscreen', used)}{display:none!important}`);
 		const fullscreenPadding = [];
@@ -414,11 +414,11 @@ function buildControlCss(controls, options = {}) {
 			`${prefixedIds('html.figma-linux-inactive', used)}{fill:${palette.fgInactive}!important;color:${palette.fgInactive}!important}`
 		);
 		parts.push(
-			`${used.map((name) => `html.figma-linux-inactive ${controlSelector(name)} svg`).join(',\n')}{` +
+			`${prefixedIds('html.figma-linux-inactive', used, ' svg')}{` +
 				'opacity:.8!important}'
 		);
 		parts.push(
-			`${used.map((name) => `html.figma-linux-inactive ${controlSelector(name)} svg *`).join(',\n')}` +
+			`${prefixedIds('html.figma-linux-inactive', used, ' svg *')}` +
 				`{fill:${palette.fgInactive}!important}`
 		);
 

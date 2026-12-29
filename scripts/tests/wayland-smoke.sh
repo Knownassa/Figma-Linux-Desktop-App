@@ -20,10 +20,6 @@ pid=$!
 trap 'kill "$pid" "$compositor" 2>/dev/null || true' EXIT
 sleep 20
 import -window root wayland/startup.png
-# Exercise single-instance activation, as on X11. Record both states.
-"${images[0]}" &
-sleep 10
-import -window root wayland/second-launch.png
 log="$XDG_CACHE_HOME/figma-desktop-linux/launcher.log"
 tail -n 40 "$log"
 grep -F -- '--ozone-platform=wayland' "$log"

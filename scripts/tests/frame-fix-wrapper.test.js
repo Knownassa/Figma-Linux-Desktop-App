@@ -120,6 +120,7 @@ if (listeners['web-contents-created']) listeners['web-contents-created']({}, pop
 
 const win = new patched.BrowserWindow({
   titleBarStyle: 'default',
+  show: false,
   width: 800,
   height: 600,
   backgroundColor: '#383838',
@@ -145,6 +146,19 @@ const page = new FakeWebContentsView().webContents;
 page.getURL = () => 'file:///shell.html';
 FakeWindow.fromWebContents = () => win;
 win.isFocused = () => true;
+let shows = 0;
+win.isVisible = () => false;
+win.isMinimized = () => false;
+win.show = () => { shows++; win.emit('show'); };
+const login = new FakeWebContentsView().webContents;
+listeners['web-contents-created']({}, login);
+login.getURL = () => 'https://www.figma.com/login-other';
+login.emit('did-finish-load');
+const beforeLogin = shows;
+if (process.env.HIDDEN === '1') win.emit('hide');
+login.getURL = () => 'https://www.figma.com/login?locale=en';
+login.emit('did-finish-load');
+login.emit('did-finish-load');
 listeners['web-contents-created']({}, page);
 page.emit('dom-ready');
 setImmediate(() => {
@@ -154,6 +168,7 @@ setImmediate(() => {
 setTimeout(() => {
   const lastCss = (view) => Array.from(view.webContents.inserted.values()).pop() || null;
   console.log(JSON.stringify({
+    shows, beforeLogin,
     reloaded: [...page.inserted.values()].join(""),
     fallback: app.userAgentFallback,
     popupUa: popup.userAgent,
@@ -175,13 +190,13 @@ setTimeout(() => {
 }, 80);
 `;
 
-function runFixture(ozone, width=1920, height=1080, composited='1') {
+function runFixture(ozone, width=1920, height=1080, composited='1', hidden='0') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-wrapper-'));
   const fixture = path.join(dir, 'fixture.js');
   fs.writeFileSync(fixture, FIXTURE);
   try {
     const result = spawnSync(process.execPath, [fixture], {
-      env: { ...process.env, WRAPPER: wrapperPath, OZONE: ozone, AREA: JSON.stringify({x:0,y:0,width,height}), COMPOSITED: composited },
+      env: { ...process.env, WRAPPER: wrapperPath, OZONE: ozone, HIDDEN: hidden, AREA: JSON.stringify({x:0,y:0,width,height}), COMPOSITED: composited },
       encoding: 'utf8',
       timeout: 5000,
     });
@@ -253,4 +268,11 @@ test('uncomposited X11 uses opaque custom chrome', () => {
   assert.equal(out.background, '#383838');
   assert.equal(out.shadowLoaded, false);
   assert.equal(out.fullCss, null);
+});
+
+test('only activate the first hidden sign-in once and respect an explicit hide', () => {
+  const first = runFixture('wayland');
+  assert.equal(first.beforeLogin, 0);
+  assert.equal(first.shows, 1);
+  assert.equal(runFixture('x11', 1920, 1080, '1', '1').shows, 0);
 });
