@@ -2,7 +2,9 @@
 # Run inside a disposable Xvfb display with an empty user profile.
 set -euo pipefail
 export HOME="$RUNNER_TEMP/figma-home" XDG_RUNTIME_DIR="$RUNNER_TEMP/figma-session"
-mkdir -pm 700 "$HOME" "$XDG_RUNTIME_DIR"
+umask 077
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+export XDG_CACHE_HOME="$HOME/.cache" ELECTRON_ENABLE_LOGGING=1
 export FIGMA_USE_X11=1 FIGMA_RENDERER=software LIBGL_ALWAYS_SOFTWARE=1
 case "$1" in
   xfwm4) xfwm4 --compositor=on & ;;
@@ -23,14 +25,16 @@ trap 'kill "$pid" 2>/dev/null || true' EXIT
 # Skip splash and tray windows. The runner has no authenticated Figma session.
 id=
 for ((i=0; i<60; i++)); do
-  id=$(wmctrl -lG | awk '$5 >= 700 && $6 >= 450 && tolower($0) ~ /figma/ {print $1; exit}')
+  id=$( (wmctrl -lxG 2>/dev/null || true) | awk '$5 >= 700 && $6 >= 450 && tolower($0) ~ /figma/ {print $1; exit}')
   [[ -n $id ]] && break
+  kill -0 "$pid" 2>/dev/null || break
   sleep 1
 done
 if [[ -z $id ]]; then
-  wmctrl -lG
+  wmctrl -lxG || true
+  xwininfo -root -tree | head -40 || true
   import -window root captures/no-main-window.png
-  tail -40 "$RUNNER_TEMP/figma-console"
+  tail -65 "$RUNNER_TEMP/figma-console" "$HOME/.cache/figma-desktop-linux/launcher.log" || true
   exit 1
 fi
 sleep 8
