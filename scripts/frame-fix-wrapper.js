@@ -1008,7 +1008,7 @@ function installShellTitlebar(contents) {
 		// was already blurred or fullscreened, so waiting for a transition
 		// event would leave the controls in the wrong visual state.
 		setShellClass(contents, 'figma-linux-inactive', !win.isFocused());
-		setShellClass(contents, 'figma-linux-fullscreen', win.isFullScreen());
+		setShellClass(contents, 'figma-linux-fullscreen', win.__figmaFullscreen ?? win.isFullScreen());
 		console.log(`[Frame Fix] titlebar styling applied (${TITLEBAR_MODE})`);
 	} catch (_err) {
 		// Cosmetic only.
@@ -1099,6 +1099,34 @@ function applyTitlebarGesture(event, message) {
 		win.setBounds({ x, y, width, height });
 	} catch (_err) {
 		// A destroyed window or mid-shutdown sender must not throw.
+	}
+}
+
+function watchFullscreen(win) {
+	const update = enabled => {
+		if (win.isDestroyed() || win.__figmaFullscreen === enabled) return;
+		win.__figmaFullscreen = enabled;
+		setShellClass(win.__figmaShellContents, 'figma-linux-fullscreen', enabled);
+	};
+	win.on('enter-full-screen', () => update(true));
+	win.on('leave-full-screen', () => update(false));
+
+	// X11 WMs can change fullscreen without an Electron transition or even
+	// a resize (e.g. from maximized). Watch only this window's EWMH state.
+	if (NATIVE_WAYLAND || !win.getNativeWindowHandle) return;
+	try {
+		const xid = win.getNativeWindowHandle().readUInt32LE(0);
+		const watcher = require('node:child_process').spawn('xprop',
+			['-spy', '-id', String(xid), '_NET_WM_STATE'],
+			{ stdio: ['ignore', 'pipe', 'ignore'] });
+		watcher.on('error', () => { /* xprop is optional */ });
+		const lines = require('node:readline').createInterface({ input: watcher.stdout });
+		lines.on('line', line => {
+			if (line.startsWith('_NET_WM_STATE')) update(/\b_NET_WM_STATE_FULLSCREEN\b/.test(line));
+		});
+		win.once('closed', () => watcher.kill());
+	} catch {
+		// Keep native Electron events when an X11 handle is unavailable.
 	}
 }
 
@@ -1399,14 +1427,7 @@ Module.prototype.require = function(id) {
 							// shell.html.
 							this.on('focus', () => setShellClass(this.__figmaShellContents, 'figma-linux-inactive', false));
 							this.on('blur', () => setShellClass(this.__figmaShellContents, 'figma-linux-inactive', true));
-							// Fullscreen hides the controls and the reserved tab-bar
-							// space.
-							this.on('enter-full-screen', () =>
-								setShellClass(this.__figmaShellContents, 'figma-linux-fullscreen', true)
-							);
-							this.on('leave-full-screen', () =>
-								setShellClass(this.__figmaShellContents, 'figma-linux-fullscreen', false)
-							);
+							watchFullscreen(this);
 							// Keep the rounded outer outline in sync
 							// with the real window geometry. Runs synchronously on
 							// maximize/fullscreen so Figma's own listeners (registered

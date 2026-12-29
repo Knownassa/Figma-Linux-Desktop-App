@@ -66,6 +66,7 @@ class FakeWindow extends Emitter {
   }
   static fromWebContents() { return null; }
   static getAllWindows() { return FakeWindow.windows; }
+  getNativeWindowHandle() { return Buffer.from([1, 0, 0, 0]); }
   setMenuBarVisibility() {}
   getSize() { return [800, 600]; }
   isDestroyed() { return this.destroyed; }
@@ -102,10 +103,13 @@ const electron = {
   webContents: { getAllWebContents: () => [] },
 };
 
+const watcher = new Emitter();
+watcher.stdout = new (require('node:stream').PassThrough)();
+watcher.kill = () => { watcher.stopped = true; };
 const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === 'child_process' || request === 'node:child_process') {
-    return { ...originalLoad.apply(this, arguments), execFileSync: () => process.env.COMPOSITED };
+    return { ...originalLoad.apply(this, arguments), execFileSync: () => process.env.COMPOSITED, spawn: () => watcher };
   }
   if (request === 'electron' || request === 'electron/main') return electron;
   return originalLoad.apply(this, arguments);
@@ -143,6 +147,10 @@ shellView.setBackgroundColor('#00000000');
 shellView.webContents.emit('dom-ready');
 
 const page = new FakeWebContentsView().webContents;
+const fullscreen = [];
+page.executeJavaScript = async code => {
+  if (code.includes('figma-linux-fullscreen')) fullscreen.push(code.includes(', true)'));
+};
 page.getURL = () => 'file:///shell.html';
 FakeWindow.fromWebContents = () => win;
 win.isFocused = () => true;
@@ -161,14 +169,17 @@ login.emit('did-finish-load');
 login.emit('did-finish-load');
 listeners['web-contents-created']({}, page);
 page.emit('dom-ready');
+watcher.stdout.write('_NET_WM_STATE(ATOM) = _NET_WM_STATE_FULLSCREEN\n');
 setImmediate(() => {
   page.inserted.clear();
   page.emit('dom-ready');
+  watcher.stdout.write('_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_VERT\n');
+  win.emit('closed');
 });
 setTimeout(() => {
   const lastCss = (view) => Array.from(view.webContents.inserted.values()).pop() || null;
   console.log(JSON.stringify({
-    shows, beforeLogin,
+    fullscreen, stopped: watcher.stopped, shows, beforeLogin,
     reloaded: [...page.inserted.values()].join(""),
     fallback: app.userAgentFallback,
     popupUa: popup.userAgent,
@@ -275,4 +286,10 @@ test('only activate the first hidden sign-in once and respect an explicit hide',
   assert.equal(first.beforeLogin, 0);
   assert.equal(first.shows, 1);
   assert.equal(runFixture('x11', 1920, 1080, '1', '1').shows, 0);
+});
+
+test('WM fullscreen survives a shell reload and clears on maximize', () => {
+  const out = runFixture('x11');
+  assert.deepEqual(out.fullscreen, [false, true, true, false]);
+  assert.equal(out.stopped, true);
 });

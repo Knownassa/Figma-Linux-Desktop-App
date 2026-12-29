@@ -169,7 +169,8 @@ Intercepts `Module.prototype.require('electron')` and returns a `Proxy`:
 - On first launch, show the initially hidden main window when its own Figma
   login page finishes loading. Prior show, hide, minimize or close cancels this
   one-time activation. Desktop smoke checks must use a single invocation.
-- Fullscreen selectors qualify the existing html root. The X11 smoke test
+- Fullscreen selectors qualify the existing html root. X11 also watches
+  _NET_WM_STATE with optional xprop -spy for WM-initiated transitions. The X11 smoke test
   checks traffic-light pixels before, during and after WM fullscreen.
 - Custom windows use the full surface. Transparent shadow gutters intercept
   input, so request compositor shadows instead. The root view radius covers
