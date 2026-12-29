@@ -22,8 +22,7 @@ if [[ $1 == xfwm4 ]]; then
   images=(dist/*.AppImage)
   app=${images[0]}
 fi
-# Restrict the main-process test inspector to this disposable runner.
-FIGMA_GPU_FLAGS=--inspect=127.0.0.1:9231 "$app" >"$RUNNER_TEMP/figma-console" 2>&1 &
+"$app" >"$RUNNER_TEMP/figma-console" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 # Skip splash and tray windows. The runner has no authenticated Figma session.
@@ -46,13 +45,6 @@ if [[ -z $id ]]; then
   sleep 6
   id=$(find_window)
   echo "Second launch" > captures/activation.txt
-fi
-if [[ -z $id ]]; then
-  echo "Requesting Electron show() for geometry tests."
-  node scripts/tests/show-test-window.js || true
-  echo "Electron show()" >> captures/activation.txt
-  sleep 4
-  id=$(find_window)
 fi
 if [[ -z $id ]]; then
   wmctrl -lG || true
