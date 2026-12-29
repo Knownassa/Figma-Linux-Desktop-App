@@ -11,7 +11,10 @@ case "$1" in
   kwin-x11) kwin_x11 & ;;
   openbox) openbox & ;;
 esac
-sleep 3
+for ((i=0; i<30; i++)); do
+  if wmctrl -m >/dev/null 2>&1; then break; fi
+  sleep 1
+done
 wmctrl -m
 xsetroot -solid '#5684a6'
 app=/usr/bin/figma-desktop
@@ -61,6 +64,7 @@ capture() {
   xdotool getwindowgeometry "$id"
   xprop -id "$id" _NET_WM_STATE
   import -window root "captures/$1.png"
+  identify -format '%k colors\n' "captures/$1.png"
 }
 state() { wmctrl -ir "$id" -b "$1"; sleep 1; }
 place() { wmctrl -ir "$id" -e "0,$1"; sleep 1; }
@@ -84,3 +88,6 @@ state remove,fullscreen
 place 200,120,1440,900
 capture restored
 grep -E 'compositor unavailable|titlebar styling applied|window main|FATAL' "$HOME/.cache/figma-desktop-linux/launcher.log" | tail -20 || true
+# A mapped but blank surface is not a successful launch.
+[[ ! -e captures/explicit-window-map.txt ]]
+[[ $(identify -format '%k' captures/normal.png) -gt 16 ]]

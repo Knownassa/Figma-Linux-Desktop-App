@@ -164,7 +164,7 @@ setTimeout(() => {
     hasShadow: win.options.hasShadow,
     radius: win.contentView.radius,
     insetBounds: win.contentView.getBounds(),
-    shadowLoaded: typeof win.loadedUrl === 'string' && win.loadedUrl.startsWith('data:text/html'),
+    rootUrl: win.loadedUrl,
     frame: win.options.frame,
     fullCss: lastCss(fullView),
     shellCss: lastCss(shellView),
@@ -208,7 +208,8 @@ function assertRoundedWindow(out) {
   assert.equal(out.radius, 12);
   assert.equal(out.hasShadow, true);
   assert.deepEqual(out.insetBounds, { x: 0, y: 0, width: 800, height: 600 });
-  assert.equal(out.shadowLoaded, false);
+  assert.match(out.rootUrl, /^data:text.html,/);
+  assert.doesNotMatch(out.rootUrl, /box-shadow/);
   // Full-window views round all four corners in the page via clip-path, with
   // a transparent view background so the shadow/desktop shows through.
   // html must be pinned to the viewport size first: Figma's shell/app pages
@@ -251,6 +252,7 @@ test('uncomposited X11 uses opaque custom chrome', () => {
   assert.equal(out.frame, false);
   assert.equal(!!out.transparent, false);
   assert.equal(out.background, '#383838');
-  assert.equal(out.shadowLoaded, false);
+  assert.match(out.rootUrl, /^data:text.html,/);
+  assert.doesNotMatch(out.rootUrl, /box-shadow/);
   assert.equal(out.fullCss, null);
 });

@@ -1393,6 +1393,10 @@ Module.prototype.require = function(id) {
 								this.on(eventName, syncWindowFrame);
 							}
 							this.once('ready-to-show', syncWindowFrame);
+							// Figma loads its shell in a child view. Give the unused root
+							// renderer a first paint so Electron emits ready-to-show even
+							// without the former CSS shadow document.
+							this.loadURL('data:text/html,<!doctype html><title>Figma</title>').catch(() => {});
 							watchWindowContentView(this);
 							scheduleRoundedWindowShape(this);
 						}
