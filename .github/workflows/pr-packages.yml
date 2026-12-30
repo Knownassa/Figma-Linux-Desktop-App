@@ -1,0 +1,78 @@
+name: Draft Linux package checks
+on:
+  push:
+    branches: [fix/linux-window-chrome]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {format: appimage, suffix: AppImage, wm: xfwm4}
+          - {format: deb, suffix: deb, wm: kwin-x11}
+          - {format: rpm, suffix: rpm, wm: openbox}
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install build tools
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y p7zip-full rpm imagemagick wget
+      - name: Build package
+        run: |
+          ./build.sh --build ${{ matrix.format }} --clean no
+          mkdir dist
+          cp figma-desktop*.${{ matrix.suffix }} dist/
+          cd dist
+          sha256sum figma-desktop* | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.format }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Prepare virtual X11 desktop
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends xvfb xauth dbus-x11 wmctrl xdotool x11-utils x11-xserver-utils cpio libasound2t64 libgbm1 libgtk-3-0t64 libnss3 libnotify4 libxss1 libsecret-1-0 libxkbcommon0 libdrm2 libxshmfence1 libxtst6 libatspi2.0-0 libgtk-4-1 libayatana-appindicator3-1 xdg-utils ${{ matrix.wm }}
+          case "${{ matrix.format }}" in
+            deb) sudo dpkg-deb -x dist/*.deb / ;;
+            rpm) rpm2cpio dist/*.rpm | (cd / && sudo cpio -id --quiet) ;;
+            appimage) chmod +x dist/*.AppImage ;;
+          esac
+          ldd build/node_modules/electron/dist/electron | grep "not found" || true
+      - name: Launch package and capture window states
+        run: |
+          mkdir captures
+          xvfb-run -a -s '-screen 0 1920x1200x24' dbus-run-session -- bash scripts/tests/desktop-smoke.sh ${{ matrix.wm }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-${{ matrix.wm }}
+          path: captures/
+          if-no-files-found: warn
+      - name: Start AppImage under nested Wayland
+        if: matrix.format == 'appimage' && !cancelled() && hashFiles('dist/*.AppImage') != ''
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends weston
+          mkdir -p wayland
+          xvfb-run -a -s '-screen 0 1920x1200x24' dbus-run-session -- bash scripts/tests/wayland-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.format == 'appimage'
+        with:
+          name: desktop-weston
+          path: wayland/
+          if-no-files-found: warn

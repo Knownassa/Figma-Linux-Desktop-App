@@ -23,7 +23,7 @@ let enabled = false;
 // Native Wayland clients cannot position themselves: BrowserWindow.setPosition/
 // setBounds only apply size changes. The drag strip therefore becomes a plain
 // -webkit-app-region:drag region (Chromium asks the compositor to move the
-// window) and only the edges that grow with setSize get resize handles.
+// window). Leave all resize edges to Chromium on Wayland.
 let wayland = false;
 // Gaps between the window controls, per side, as [start, end] pixel offsets
 // from the window edge. Only these gaps become drag strips: covering the whole
@@ -142,19 +142,15 @@ if (enabled) {
 		const CORNER = '12px';
 		if (IS_SHELL) {
 			// The shell view is the 38 px tab bar and owns the top edge/corners.
-			// On Wayland the window origin is fixed, so only the right edge can
-			// be resized with setSize.
-			if (!wayland) handle('w', { top: GAP, left: GAP, bottom: GAP, width: EDGE, cursor: 'w-resize' }, layer);
+			handle('w', { top: GAP, left: GAP, bottom: GAP, width: EDGE, cursor: 'w-resize' }, layer);
 			handle('e', { top: GAP, right: GAP, bottom: GAP, width: EDGE, cursor: 'e-resize' }, layer);
 		} else {
 			// App views own the remaining edges. The top edge belongs to the
 			// shell view (and Figma's 10 px drag overlay), so it is deliberately
 			// absent here. Corners are added last so they win the overlap.
 			handle('s', { bottom: GAP, left: CORNER, right: CORNER, height: EDGE, cursor: 's-resize' }, layer);
-			if (!wayland) {
-				handle('w', { top: GAP, left: GAP, bottom: GAP, width: EDGE, cursor: 'w-resize' }, layer);
-				handle('sw', { bottom: GAP, left: GAP, width: CORNER, height: CORNER, cursor: 'nesw-resize' }, layer);
-			}
+			handle('w', { top: GAP, left: GAP, bottom: GAP, width: EDGE, cursor: 'w-resize' }, layer);
+			handle('sw', { bottom: GAP, left: GAP, width: CORNER, height: CORNER, cursor: 'nesw-resize' }, layer);
 			handle('e', { top: GAP, right: GAP, bottom: GAP, width: EDGE, cursor: 'e-resize' }, layer);
 			handle('se', { bottom: GAP, right: GAP, width: CORNER, height: CORNER, cursor: 'nwse-resize' }, layer);
 		}
@@ -171,10 +167,10 @@ if (enabled) {
 		const edge = side === 'left' ? { left: `${start}px` } : { right: `${start}px` };
 		Object.assign(strip.style, {
 			position: 'fixed',
-			top: '0',
+			top: wayland ? '5px' : '0',
 			...edge,
 			width: `${width}px`,
-			height: '38px',
+			height: wayland ? '33px' : '38px',
 			zIndex: String(Number(Z) - 10),
 			// Wayland: Chromium turns the drag region into xdg_toplevel.move,
 			// because setPosition() is a no-op for native Wayland windows.
@@ -222,7 +218,9 @@ if (enabled) {
 
 	function boot() {
 		try {
-			installResizeHandles();
+			// The flush surface exposes native hit testing on all eight edges.
+			// setBounds cannot anchor the opposite edge on Wayland.
+			if (!wayland) installResizeHandles();
 			if (IS_SHELL) {
 				for (const [start, end] of drag.left) installDragStrip('left', start, end - start);
 				for (const [start, end] of drag.right) installDragStrip('right', start, end - start);

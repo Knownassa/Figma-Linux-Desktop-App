@@ -315,3 +315,13 @@ test('roundedWindowRects degrades safely', () => {
 	}
 	assert.equal(covered.size, 8);
 });
+
+test('fullscreen targets the sole document root in both control styles', () => {
+  for (const style of ['glyph', 'dots']) {
+    const { css } = layout.buildControlCss({ left: ['close', 'minimize', 'maximize'], right: [] }, { style });
+    const selectors = ['CLOSE', 'MINIMIZE', 'MAXIMIZE'].map(name =>
+      'html.figma-linux-fullscreen body #__' + name + '_CAPTION_BUTTON__');
+    assert.ok(css.includes(selectors.join(',\n') + '{display:none!important}'));
+    assert.doesNotMatch(css, /html\.figma-linux-\w+ html /);
+  }
+});
